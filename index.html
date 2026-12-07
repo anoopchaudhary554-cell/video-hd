@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>1080p / 2K Video Downloader</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top, #1e293b 0%, #0f172a 70%);
+      color: #f8fafc;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .card {
+      width: 100%;
+      max-width: 560px;
+      background: rgba(30, 41, 59, 0.95);
+      border: 1px solid #334155;
+      border-radius: 18px;
+      padding: 28px;
+      box-shadow: 0 25px 50px rgba(0, 0, 0, 0.45);
+    }
+    h1 { margin: 0 0 6px; font-size: 1.55rem; text-align: center; }
+    p.sub { margin: 0 0 18px; color: #94a3b8; text-align: center; font-size: 0.92rem; }
+    .badges {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+    }
+    .badge {
+      font-size: 0.78rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #0f172a;
+      border: 1px solid #334155;
+      color: #cbd5e1;
+    }
+    .warn-banner {
+      display: none;
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid #ef4444;
+      color: #fecaca;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 0.85rem;
+      margin-bottom: 16px;
+    }
+    label { display: block; font-size: 0.85rem; color: #cbd5e1; margin-bottom: 6px; }
+    input, select, button {
+      width: 100%;
+      padding: 13px 14px;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      font-size: 0.98rem;
+      margin-bottom: 14px;
+    }
+    input, select { background: #0f172a; color: #f8fafc; outline: none; }
+    input:focus, select:focus { border-color: #3b82f6; }
+    button {
+      background: #3b82f6;
+      color: #ffffff;
+      border: none;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.1s;
+    }
+    button:hover { background: #2563eb; }
+    button:active { transform: scale(0.99); }
+    button:disabled { background: #475569; cursor: not-allowed; }
+    .btn-download { background: #10b981; margin-top: 12px; margin-bottom: 0; }
+    .btn-download:hover { background: #059669; }
+    .preview {
+      display: none;
+      margin-top: 16px;
+      padding: 14px;
+      background: #0f172a;
+      border-radius: 12px;
+      border: 1px solid #334155;
+    }
+    .preview img {
+      width: 100%;
+      border-radius: 8px;
+      max-height: 250px;
+      object-fit: cover;
+      margin-bottom: 10px;
+    }
+    .title { font-weight: 600; font-size: 1rem; margin-bottom: 4px; line-height: 1.35; }
+    .meta { font-size: 0.84rem; color: #94a3b8; margin-bottom: 6px; }
+    .status { text-align: center; font-size: 0.9rem; margin-top: 6px; color: #fbbf24; min-height: 20px; }
+    .error { color: #f87171; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>HD / 2K Video Downloader</h1>
+    <p class="sub">YouTube, Instagram aur Facebook videos 1080p se 2K tak download karein</p>
+
+    <div class="badges">
+      <span class="badge">YouTube</span>
+      <span class="badge">Instagram</span>
+      <span class="badge">Facebook</span>
+    </div>
+
+    <div id="ffmpegWarn" class="warn-banner">
+      FFmpeg system par detect nahi hua. 1080p/2K audio+video merge ke liye FFmpeg install karke terminal restart karein.
+    </div>
+
+    <label for="videoUrl">Video Link Paste Karein</label>
+    <input type="url" id="videoUrl" placeholder="https://www.youtube.com/watch?v=... ya Instagram/FB link" />
+
+    <label for="quality">Quality Chunein</label>
+    <select id="quality">
+      <option value="1080">1080p (Full HD)</option>
+      <option value="1440">1440p (2K QHD)</option>
+      <option value="2160">Best Available (Up to 4K)</option>
+    </select>
+
+    <button id="fetchBtn" onclick="fetchInfo()">Video Check Karein</button>
+    <div id="status" class="status"></div>
+
+    <div id="preview" class="preview">
+      <img id="thumb" src="" alt="Thumbnail" />
+      <div id="title" class="title"></div>
+      <div id="meta" class="meta"></div>
+      <button class="btn-download" id="dlBtn" onclick="startDownload()">MP4 Download Karein</button>
+    </div>
+  </div>
+
+  <script>
+    let currentUrl = "";
+
+    async function checkHealth() {
+      try {
+        const res = await fetch("/api/health");
+        const data = await res.json();
+        if (!data.ffmpeg_installed) {
+          document.getElementById("ffmpegWarn").style.display = "block";
+        }
+      } catch (_) {}
+    }
+    checkHealth();
+
+    async function fetchInfo() {
+      const url = document.getElementById("videoUrl").value.trim();
+      const status = document.getElementById("status");
+      const preview = document.getElementById("preview");
+      const fetchBtn = document.getElementById("fetchBtn");
+
+      if (!url) {
+        status.textContent = "Pehle video ka link paste karein.";
+        status.className = "status error";
+        return;
+      }
+
+      fetchBtn.disabled = true;
+      status.textContent = "Video details laayi ja rahi hain...";
+      status.className = "status";
+      preview.style.display = "none";
+
+      try {
+        const res = await fetch("/api/info", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Error aaya");
+
+        currentUrl = url;
+        const thumb = document.getElementById("thumb");
+        thumb.src = data.thumbnail || "";
+        thumb.style.display = data.thumbnail ? "block" : "none";
+        document.getElementById("title").textContent = data.title;
+
+        const heightsText = (data.available_heights && data.available_heights.length)
+          ? " • Available: " + data.available_heights.map(h => h + "p").join(", ")
+          : "";
+        document.getElementById("meta").textContent =
+          `${data.extractor}${data.duration ? " • " + data.duration : ""}${heightsText}`;
+
+        preview.style.display = "block";
+        status.textContent = "";
+      } catch (err) {
+        status.textContent = err.message;
+        status.className = "status error";
+      } finally {
+        fetchBtn.disabled = false;
+      }
+    }
+
+    function startDownload() {
+      if (!currentUrl) return;
+      const quality = document.getElementById("quality").value;
+      const status = document.getElementById("status");
+      status.className = "status";
+      status.textContent = "Download aur 1080p/2K merge shuru ho gaya hai, thoda intezaar karein...";
+
+      const downloadUrl = `/api/download?url=${encodeURIComponent(currentUrl)}&quality=${quality}`;
+      window.location.href = downloadUrl;
+    }
+  </script>
+</body>
+</html>
